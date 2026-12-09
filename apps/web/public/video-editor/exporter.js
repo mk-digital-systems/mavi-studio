@@ -10,15 +10,29 @@
 // veren kodlayıcı aranır; hiçbiri vermezse son çare olarak Seviye 4.2'ye kadar olan kabul edilir.
 // H.264 seviyesi çözünürlükten gelir: 1080 × 1920 = Seviye 4.0 (8160 makroblok); 2160 × 3840 = 32 400 makroblok, 972 000 makroblok/sn → Seviye 5.1.
 const hx = v => v.toString(16).padStart(2, '0');
+// Yatay (1920 × 1080) ve dikey (1080 × 1920) aynı makroblok sayısındadır, seviye değişmez.
 function levelFor(w, h, fps) {
   const mb = Math.ceil(w / 16) * Math.ceil(h / 16), mbs = mb * fps;
   if (mb <= 8192 && mbs <= 245760) return 40;
   if (mb <= 22080 && mbs <= 589824) return 50;
-  return 51;
+  if (mb <= 36864 && mbs <= 983040) return 51;
+  if (mb <= 36864) return 52;
+  return 60;
 }
+// AV1 seviyesi (seq_level_idx) resim alanı ve saniyedeki örnek sayısından gelir: 4.0 = 8, 5.0 = 12, 5.1 = 13, 6.0 = 16.
+function av1LevelFor(w, h, fps) {
+  const area = w * h, rate = area * fps;
+  if (area <= 2228224 && rate <= 66846720) return 8;
+  if (area <= 8912896 && rate <= 267386880) return 12;
+  if (area <= 8912896) return 13;
+  return 16;
+}
+const av1Codec = o => 'av01.0.' + String(av1LevelFor(o.width, o.height, o.fps)).padStart(2, '0') + 'M.08';
 // Tercih sırası: Main, sonra Constrained Baseline; önce tam hedef seviye, olmazsa bir üst seviye (kodlayıcılar bazen yükseltir).
+// AV1 (yalnızca 8K için; bu boyutta H.264 kodlayıcısı yok): Main profil, 8 bit.
 function candidatesFor(o) {
-  const lv = levelFor(o.width, o.height, o.fps), hi = lv === 40 ? 42 : lv === 50 ? 51 : 52, M = 'avc1.4d00' + hx(lv), B = 'avc1.42E0' + hx(lv);
+  if (o.codec === 'av1') { const c = av1Codec(o); return [{ codec: c, hardwareAcceleration: 'no-preference', av1: true }, { codec: c, hardwareAcceleration: 'prefer-software', av1: true }]; }
+  const lv = levelFor(o.width, o.height, o.fps), hi = lv === 40 ? 42 : lv === 50 ? 51 : lv === 51 ? 52 : lv === 52 ? 60 : 61, M = 'avc1.4d00' + hx(lv), B = 'avc1.42E0' + hx(lv);
   return [
     { codec: M, hardwareAcceleration: 'no-preference', maxLevel: lv }, { codec: M, hardwareAcceleration: 'prefer-software', maxLevel: lv },
     { codec: B, hardwareAcceleration: 'no-preference', maxLevel: lv }, { codec: B, hardwareAcceleration: 'prefer-software', maxLevel: lv },
@@ -36,8 +50,10 @@ function available() {
   return typeof VideoEncoder !== 'undefined' && typeof VideoFrame !== 'undefined' && !!root.Mediabunny;
 }
 function videoConfig(candidate, o) {
-  return { codec: candidate.codec, width: o.width, height: o.height, bitrate: o.videoBitrate, framerate: o.fps,
-    avc: { format: 'avc' }, latencyMode: 'quality', hardwareAcceleration: candidate.hardwareAcceleration };
+  const c = { codec: candidate.codec, width: o.width, height: o.height, bitrate: o.videoBitrate, framerate: o.fps,
+    latencyMode: 'quality', hardwareAcceleration: candidate.hardwareAcceleration };
+  if (!candidate.av1) c.avc = { format: 'avc' };
+  return c;
 }
 function audioConfig(o) {
   return { codec: 'mp4a.40.2', sampleRate: AUDIO_RATE, numberOfChannels: 2, bitrate: o.audioBitrate };
@@ -82,7 +98,10 @@ async function trialVideo(candidate, o) {
     await withTimeout(encoder.flush(), 8000, 'Kodlayıcı yanıt vermedi.');
   } catch (e) { failure = failure || e; }
   finally { if (encoder.state !== 'closed') try { encoder.close(); } catch {} canvas.width = canvas.height = 0; }
-  if (failure || !chunks || !description) return null;
+  if (failure || !chunks) return null;
+  // AV1 kodlayıcısı ayrı bir yapılandırma kaydı vermez; Mediabunny onu ilk anahtar karedeki dizi başlığından üretir.
+  if (candidate.av1) return { config, profile: 0, level: av1LevelFor(o.width, o.height, o.fps), profileName: 'Main', software: candidate.hardwareAcceleration === 'prefer-software', av1: true, label: 'AV1 Main' };
+  if (!description) return null;
   const bytes = description instanceof ArrayBuffer ? new Uint8Array(description) : new Uint8Array(description.buffer, description.byteOffset, description.byteLength);
   const profile = bytes[1], level = bytes[3], profileName = ALLOWED_PROFILES[profile];
   if (!profileName || level > candidate.maxLevel) return null; // High ya da izin verilenden yüksek seviye kabul edilmez
@@ -110,13 +129,13 @@ const probes = new Map();
 /* Bu cihazın hedef biçimi üretebildiğini doğrular. Sonuç oturum boyunca saklanır.
    options: { width, height, fps, videoBitrate, audioBitrate, audio: boolean, hardwareAcceleration } */
 function probe(options) {
-  const o = Object.assign({ fps: 30, videoBitrate: 6e6, audioBitrate: 160000, audio: false }, options);
-  const key = [o.width, o.height, o.fps, o.videoBitrate, o.audioBitrate, !!o.audio, o.hardwareAcceleration || ''].join('|');
+  const o = Object.assign({ fps: 30, videoBitrate: 6e6, audioBitrate: 160000, audio: false, codec: 'avc' }, options);
+  const key = [o.codec, o.width, o.height, o.fps, o.videoBitrate, o.audioBitrate, !!o.audio, o.hardwareAcceleration || ''].join('|');
   if (!probes.has(key)) probes.set(key, (async () => {
     const started = performance.now();
     if (!available()) return { ok: false, reason: MESSAGE_UNSUPPORTED };
     // Ölçüm için kodlayıcı türü açıkça istenmişse yalnızca o denenir; seviye için üst sınır 4.2'dir.
-    const candidates = o.hardwareAcceleration
+    const candidates = o.hardwareAcceleration && o.codec !== 'av1'
       ? ['avc1.4d00', 'avc1.42E0'].map(p => ({ codec: p + hx(levelFor(o.width, o.height, o.fps)), hardwareAcceleration: o.hardwareAcceleration, maxLevel: 52 }))
       : candidatesFor(o);
     let video = null;
@@ -138,22 +157,30 @@ function probe(options) {
      draw(t, i),                                // i. kareyi (t saniye) tuvale çizer
      prepare(t, i)?,                            // çizimden önce beklenmesi gereken hazırlık (ör. klip karesine gitmek)
      audio?: AudioBuffer (48 kHz, 2 kanal),     // yoksa ses izi yazılmaz
-     videoBitrate, audioBitrate, hardwareAcceleration,
+     videoBitrate, audioBitrate, hardwareAcceleration, codec?: 'avc' | 'av1',
+     writable?: WritableStream,                 // verilirse (ör. Kaydet penceresinin dosyası) MP4 belleğe alınmadan doğrudan oraya yazılır
      onProgress(oran, kare)?, signal?: AbortSignal
    }
-   Dönen: { buffer: ArrayBuffer, type: 'video/mp4', label, frames, ms, maxQueue } */
+   Dönen: { buffer: ArrayBuffer | null, bytes, type: 'video/mp4', label, frames, ms, maxQueue }
+   Dosyaya yazarken de dizin (moov) başta olur: yeri önceden ayrılır ('reserve'), sonunda doldurulur. */
 async function render(options) {
   const o = Object.assign({ fps: 30, videoBitrate: 6e6, audioBitrate: 160000 }, options);
   const plan = await probe(Object.assign({}, o, { audio: !!o.audio }));
   if (!plan.ok) throw new Error(plan.reason);
   const M = root.Mediabunny, started = performance.now();
-  const qLimit = o.width * o.height > 3e6 ? 3 : QUEUE_LIMIT;   // 4K karelerde bellek için daha kısa kuyruk
-  const target = new M.BufferTarget();
-  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: 'in-memory' }), target });
-  const videoSource = new M.EncodedVideoPacketSource('avc');
-  output.addVideoTrack(videoSource, { frameRate: o.fps });
+  const area = o.width * o.height, qLimit = area > 2e7 ? 2 : area > 3e6 ? 3 : QUEUE_LIMIT;   // 4K/8K karelerde bellek için daha kısa kuyruk
+  let bytes = 0;
+  const target = o.writable ? new M.StreamTarget(new WritableStream({
+    async write(chunk) { await writer.write(chunk); bytes = Math.max(bytes, chunk.position + chunk.data.byteLength); }
+  }), { chunked: true, chunkSize: 8 * 1048576 }) : new M.BufferTarget();
+  const writer = o.writable ? o.writable.getWriter() : null;
+  const output = new M.Output({ format: new M.Mp4OutputFormat({ fastStart: o.writable ? 'reserve' : 'in-memory' }), target });
+  const videoSource = new M.EncodedVideoPacketSource(plan.video.av1 ? 'av1' : 'avc');
+  // 'reserve' için en çok paket sayısı: görüntüde kare sayısı; seste 1024 örneklik AAC çerçeveleri (+ önden doldurma payı).
+  const audioPackets = o.audio ? Math.ceil(o.audio.length / 1024) + 64 : 0;
+  output.addVideoTrack(videoSource, { frameRate: o.fps, maximumPacketCount: o.frames + 8 });
   let audioSource = null;
-  if (o.audio) { audioSource = new M.EncodedAudioPacketSource('aac'); output.addAudioTrack(audioSource); }
+  if (o.audio) { audioSource = new M.EncodedAudioPacketSource('aac'); output.addAudioTrack(audioSource, { maximumPacketCount: audioPackets }); }
 
   let failure = null, chain = Promise.resolve(), maxQueue = 0, videoEncoder = null, audioEncoder = null;
   const fail = e => { if (!failure) failure = e instanceof Error ? e : new Error(String(e && e.message || e)); };
@@ -206,14 +233,17 @@ async function render(options) {
     if (audioEncoder) await audioEncoder.flush();
     await chain; check();
     await output.finalize();
-    return { buffer: target.buffer, type: 'video/mp4', label: plan.label, frames: o.frames, ms: Math.round(performance.now() - started), maxQueue };
+    if (writer) { writer.releaseLock(); }
+    const buffer = writer ? null : target.buffer;
+    return { buffer, bytes: buffer ? buffer.byteLength : bytes, type: 'video/mp4', label: plan.label, codec: plan.video.av1 ? 'av1' : 'avc', frames: o.frames, ms: Math.round(performance.now() - started), maxQueue };
   } catch (e) {
     try { await output.cancel(); } catch {}
+    if (writer) try { writer.releaseLock(); } catch {}
     throw e;
   } finally {
     for (const encoder of [videoEncoder, audioEncoder]) if (encoder && encoder.state !== 'closed') try { encoder.close(); } catch {}
   }
 }
 
-root.MaviExport = { available, probe, render, levelFor, MESSAGE_UNSUPPORTED, QUEUE_LIMIT };
+root.MaviExport = { available, probe, render, levelFor, av1LevelFor, MESSAGE_UNSUPPORTED, QUEUE_LIMIT };
 })(typeof self !== 'undefined' ? self : this);

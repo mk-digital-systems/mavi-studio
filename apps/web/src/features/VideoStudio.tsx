@@ -191,7 +191,7 @@ export function VideoStudio({ data, inbox, clearInbox }: { data: LocalData; inbo
           </div>
         </div>
       )}
-      <iframe ref={frame} className="vs-frame" src={EDITOR_URL} title="Mavi Kadraj video editörü" allow="microphone; fullscreen" />
+      <iframe ref={frame} className="vs-frame" src={EDITOR_URL} title="Mavi Kadraj video editörü" allow="microphone; fullscreen; screen-wake-lock" />
     </section>
   );
 }

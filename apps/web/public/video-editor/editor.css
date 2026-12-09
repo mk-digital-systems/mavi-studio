@@ -242,4 +242,23 @@ dialog::backdrop{background:#0c0d10cc}
 .voice-box .field{margin:8px 0}
 #lib-audio{overflow:auto}
 
+/* ---- Video biçimi: Mobil (9:16 dikey) / Masaüstü (16:9 yatay) ---- */
+.format-switch{display:inline-flex;margin-left:auto;border:1px solid var(--line);border-radius:8px;overflow:hidden}
+.format-switch button{border:0;border-radius:0;padding:5px 10px;font-size:12px;background:transparent;color:var(--muted)}
+.format-switch button+button{border-left:1px solid var(--line)}
+.format-switch button[aria-pressed=true]{background:var(--accent);color:#102239;font-weight:650}
+.preview .panel-heading>span#formatPill{margin-left:0}
+body.landscape .preview-area #canvasWrap{aspect-ratio:16/9;width:100%;height:auto}
+@media(min-width:701px){
+  /* Önizleme alanına sığan en büyük 9:16 kutu; eski kural dar sütunlarda görüntüyü basıyordu (oran 0,50'ye düşüyordu) */
+  .preview-stage .preview-area{container-type:size}
+  .preview-stage .preview-area #canvasWrap{height:auto;width:min(100cqw,calc(100cqh*9/16));max-width:100%;aspect-ratio:9/16}
+  /* Yatayda önizleme sütunu genişler; oynatma düğmeleri görüntünün altına iner */
+  body.landscape .preview-stage{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:8px 10px}
+  body.landscape .preview-stage .preview-area{flex:0 0 100%;height:calc(100% - 46px);align-self:auto}
+  body.landscape .side{flex-direction:row;width:auto;align-items:center}
+  body.landscape .preview-stage .preview-area #canvasWrap{height:auto;width:min(100cqw,calc(100cqh*16/9));max-width:100%;aspect-ratio:16/9}
+}
+@media(min-width:1001px){body.landscape #workspace{grid-template-columns:300px minmax(560px,1.5fr) minmax(360px,1fr)}}
+@media(max-width:700px){.format-switch button{padding:5px 7px;font-size:11px}}
 #audioLanes{padding:4px 0}.tl-audio{height:22px;border-radius:6px;margin:3px 0;font-size:11px;font-weight:600;display:flex;align-items:center;padding:0 8px;overflow:hidden;white-space:nowrap}.tl-audio.nar{background:#e0a458;color:#2a1a05}.tl-audio.amb{background:#5aa7e5;color:#06223d}.tl-audio.off{opacity:.35;text-decoration:line-through}.amb-extra{flex-wrap:wrap;gap:10px}.amb-extra input[type=number]{width:70px}

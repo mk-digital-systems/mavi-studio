@@ -1,0 +1,2 @@
+# Video editörünün paketlenmiş MP4 derlemesi; SHA-256 değeri vendor/README.md içinde belgelidir, satır sonları değiştirilmemeli.
+apps/web/public/video-editor/vendor/mediabunny-mp4.min.js -text

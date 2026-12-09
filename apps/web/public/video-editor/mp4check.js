@@ -10,22 +10,25 @@ const AAC_RATES = [96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000
 const VIDEO_NAMES = { avc1: 'H.264', avc3: 'H.264', vp09: 'VP9', vp08: 'VP8', av01: 'AV1', hvc1: 'H.265', hev1: 'H.265' };
 const AUDIO_NAMES = { mp4a: 'AAC', Opus: 'Opus', opus: 'Opus', 'ac-3': 'AC-3', fLaC: 'FLAC' };
 
-function inspect(input) {
+/* input: dosyanın tamamı ya da (options.size verilirse) dosyanın başı. Baş kısmı en az son üst düzey kutunun
+   başlığını içermelidir; görüntü verisinin yalnızca okunan kısmındaki kareler dilim türü için taranır. */
+function inspect(input, options) {
   const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const size = bytes.length;
+  const avail = bytes.length, size = Math.max(avail, (options && options.size) || 0);
   const u8 = p => bytes[p], u16 = p => view.getUint16(p), u32 = p => view.getUint32(p), i32 = p => view.getInt32(p);
   const u64 = p => view.getUint32(p) * 4294967296 + view.getUint32(p + 4);
   const str = (p, n) => { let s = ''; for (let i = 0; i < n; i++) s += String.fromCharCode(bytes[p + i]); return s; };
 
   const report = {
     size, isMp4: false, endsOnBoxBoundary: true, topLevel: [], order: [], brands: null,
-    fragmented: false, fragments: 0, moovBeforeMdat: null, movie: null, tracks: []
+    fragmented: false, fragments: 0, moovBeforeMdat: null, movie: null, tracks: [], partial: avail < size
   };
 
   function* boxes(start, end) {
     let p = start;
     while (p + 8 <= end) {
+      if (p + 8 > avail) { yield { type: '', start: p, body: p, end, broken: true }; return; }   // okunmamış kısım
       let len = u32(p), header = 8; const type = str(p + 4, 4);
       if (len === 1) { if (p + 16 > end) { yield { type, start: p, body: p + 8, end, broken: true }; return; } len = u64(p + 8); header = 16; }
       else if (len === 0) len = end - p;
@@ -195,11 +198,14 @@ function inspect(input) {
     if (t.type === 'video' && t.avc && !frag && t.chunks && t.stsc && t.sampleSizes) {
       const types = { I: 0, P: 0, B: 0, other: 0 }; let idrMismatch = 0, sample = 0;
       const sizeOf = i => t.sampleSizes.fixed || u32(t.sampleSizes.at + i * 4);
+      let scanned = 0;
       for (let c = 0; c < t.chunks.length && sample < t.samples; c++) {
         let per = 0; for (const [firstChunk, n] of t.stsc) if (firstChunk <= c + 1) per = n;
         let offset = t.chunks[c];
         for (let k = 0; k < per && sample < t.samples; k++, sample++) {
           const len = sizeOf(sample), stop = offset + len; let q = offset, found = false, idr = false;
+          if (stop > avail) { c = t.chunks.length; break; }   // okunmamış kısım: tarama burada biter
+          scanned++;
           while (q + t.avc.nalLengthSize < stop && !found) {
             let nal = 0; for (let j = 0; j < t.avc.nalLengthSize; j++) nal = nal * 256 + u8(q + j);
             q += t.avc.nalLengthSize; const kind = u8(q) & 0x1f;
@@ -216,7 +222,7 @@ function inspect(input) {
           offset = stop;
         }
       }
-      t.sliceTypes = types; t.idrMismatch = idrMismatch;
+      t.sliceTypes = types; t.idrMismatch = idrMismatch; t.slicesScanned = scanned;
     }
     delete t.stts; delete t.stss; delete t.stsc; delete t.chunks; delete t.sampleSizes; delete t.cttsNonZero;
   }
@@ -229,7 +235,7 @@ function inspect(input) {
 /* Beklentiye uymayan her nokta için Türkçe bir neden döndürür; boş dizi = geçti.
    expect: { width, height, fps, frames, seconds, audio: true|false, profiles: [...], level, maxKeyInterval } */
 function validate(report, expect) {
-  const e = Object.assign({ fps: 30, profiles: ['Main', 'Constrained Baseline'], level: 40, maxKeyInterval: 60 }, expect || {});
+  const e = Object.assign({ fps: 30, profiles: ['Main', 'Constrained Baseline'], level: 40, maxKeyInterval: 60, codec: 'avc1' }, expect || {});
   const out = [], sn = v => v.toFixed(2).replace('.', ',') + ' sn';
   if (!report.isMp4) { out.push('Dosya MP4 değil: ilk kutu ftyp değil.'); return out; }
   if (!report.endsOnBoxBoundary) out.push('Dosya kutu sınırında bitmiyor; yarım kalmış olabilir.');
@@ -239,7 +245,7 @@ function validate(report, expect) {
   if (report.video.length !== 1) out.push(`Görüntü izi sayısı ${report.video.length}; 1 bekleniyor.`);
   const v = report.video[0];
   if (v) {
-    if (v.codec !== 'avc1') out.push(`Görüntü codec'i ${VIDEO_NAMES[v.codec] || v.codec}; H.264 bekleniyor.`);
+    if (v.codec !== e.codec) out.push(`Görüntü codec'i ${VIDEO_NAMES[v.codec] || v.codec}; ${VIDEO_NAMES[e.codec] || e.codec} bekleniyor.`);
     else if (v.avc) {
       if (!e.profiles.includes(v.avc.profileName)) out.push(`H.264 profili ${v.avc.profileName}; ${e.profiles.join(' ya da ')} bekleniyor.`);
       if (v.avc.level > e.level) out.push(`H.264 seviyesi ${(v.avc.level / 10).toFixed(1)}; en çok ${(e.level / 10).toFixed(1)} bekleniyor.`);
@@ -291,6 +297,28 @@ function describe(report) {
   return parts.join(' · ');
 }
 
-const api = { inspect, validate, describe };
+/* Dosyayı (Blob/File) belleğe almadan denetler: üst düzey kutu başlıkları parça parça okunur; dizin (moov) ve
+   görüntü verisinin ilk `sampleBytes` baytı okunur. Çok GB'lık 4K/8K dosyalar için. */
+async function inspectFile(blob, sampleBytes) {
+  const size = blob.size, limit = sampleBytes || 64 * 1048576;
+  const read = async (a, b) => new Uint8Array(await blob.slice(a, Math.min(size, b)).arrayBuffer());
+  let p = 0, mdat = null, n = 0;
+  while (p + 8 <= size && n++ < 64) {
+    const h = await read(p, p + 16), dv = new DataView(h.buffer);
+    let len = dv.getUint32(0); const type = String.fromCharCode(h[4], h[5], h[6], h[7]);
+    if (len === 1 && h.length >= 16) len = dv.getUint32(8) * 4294967296 + dv.getUint32(12); else if (len === 0) len = size - p;
+    if (len < 8) break;
+    if (type === 'mdat') mdat = { start: p, end: p + len };
+    p += len;
+  }
+  // Beklenen düzen: dizin başta, görüntü verisi (mdat) en sonda. Değilse küçük dosyayı tamamen oku.
+  let head;
+  if (mdat && mdat.end >= size) head = await read(0, Math.min(size, mdat.start + 16 + limit));
+  else if (size <= 1.5e9) head = await read(0, size);
+  else throw new Error('Dosya yapısı beklenmedik: dizin kutusu baştaki konumda değil.');
+  return inspect(head, { size });
+}
+
+const api = { inspect, inspectFile, validate, describe };
 if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.Mp4Check = api;
 })(typeof self !== 'undefined' ? self : this);
