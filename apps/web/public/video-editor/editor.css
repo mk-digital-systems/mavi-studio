@@ -167,12 +167,16 @@ dialog::backdrop{background:#0c0d10cc}
 .scene-actions{padding:8px 14px}
 .scene-actions[hidden]{display:none}
 
-/* ---- Önizleme: dar ve yüksek; oynatma düğmeleri yanlarda ---- */
-.preview-stage{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:10px;padding:8px 12px;min-height:0}
-.preview-stage .preview-area{background:none;padding:0;height:100%;min-height:0;align-self:stretch}
-.side{display:flex;flex-direction:column;gap:8px;width:104px;align-items:stretch}
-.side button{white-space:normal;line-height:1.25;padding:8px 6px;font-size:12px}
-.side output{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);text-align:center}
+/* ---- Önizleme: görüntü üstte, oynatma çubuğu hemen altında (iki biçimde de aynı) ---- */
+.preview-stage{display:flex;flex-direction:column;gap:8px;padding:8px 12px;min-height:0}
+.preview-stage .preview-area{background:none;padding:0;flex:1;min-height:0}
+.transport{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px 14px;flex:none}
+.transport .t-main,.transport .t-side{display:flex;align-items:center;gap:6px;flex-wrap:nowrap}
+.transport button{padding:5px 9px;font-size:12px;line-height:1.2;white-space:nowrap;min-width:34px}
+.transport .t-play{min-width:92px;font-weight:650}
+.transport output{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted);white-space:nowrap;min-width:84px;text-align:center}
+.t-rate{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted);white-space:nowrap}
+.t-rate select{padding:4px 6px;font-size:12px;width:auto}
 .preview-hint{padding:0 12px 8px}
 @media(min-width:701px){
   #workspace{grid-template-columns:minmax(480px,.64fr) minmax(0,1fr)}
@@ -182,11 +186,18 @@ dialog::backdrop{background:#0c0d10cc}
   .preview-stage .preview-area #canvasWrap{height:100%;width:auto;max-width:100%;aspect-ratio:9/16}
 }
 @media(max-width:700px){
-  .preview-stage{grid-template-columns:1fr;grid-template-rows:auto auto auto;gap:8px}
-  .preview-stage .preview-area{order:0}
-  .side{flex-direction:row;width:auto;justify-content:center;flex-wrap:wrap}
-  .side-left{order:1}.side-right{order:2}
-  .side button{padding:9px 12px}
+  .transport button{padding:9px 12px}
+}
+/* Dikey (9:16) biçimde görüntü dar, yanları boş: oynatma çubuğu sağda dikey sütun olur, görüntü tüm yüksekliği alır */
+@media(min-width:701px){
+  body:not(.landscape) .preview-stage{flex-direction:row;align-items:center}
+  body:not(.landscape) .preview-stage .preview-area{align-self:stretch}
+  body:not(.landscape) .transport{flex-direction:column;flex-wrap:nowrap;width:152px;gap:8px}
+  body:not(.landscape) .transport .t-main{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;width:100%}
+  body:not(.landscape) .transport .t-main button{min-width:0;padding:6px 0}
+  body:not(.landscape) .transport .t-play{grid-column:1/-1;grid-row:1;padding:8px 0}
+  body:not(.landscape) .transport .t-side{flex-direction:column;width:100%;gap:8px}
+  body:not(.landscape) .transport .t-side button{width:100%}
 }
 
 .top-row{display:grid;grid-template-columns:minmax(0,1.6fr) 1fr 1fr;gap:12px;align-items:end;margin-bottom:6px}
@@ -253,12 +264,13 @@ body.landscape .preview-area #canvasWrap{aspect-ratio:16/9;width:100%;height:aut
   /* Önizleme alanına sığan en büyük 9:16 kutu; eski kural dar sütunlarda görüntüyü basıyordu (oran 0,50'ye düşüyordu) */
   .preview-stage .preview-area{container-type:size}
   .preview-stage .preview-area #canvasWrap{height:auto;width:min(100cqw,calc(100cqh*9/16));max-width:100%;aspect-ratio:9/16}
-  /* Yatayda önizleme sütunu genişler; oynatma düğmeleri görüntünün altına iner */
-  body.landscape .preview-stage{display:flex;flex-wrap:wrap;justify-content:center;align-content:flex-start;gap:8px 10px}
-  body.landscape .preview-stage .preview-area{flex:0 0 100%;height:calc(100% - 46px);align-self:auto}
-  body.landscape .side{flex-direction:row;width:auto;align-items:center}
   body.landscape .preview-stage .preview-area #canvasWrap{height:auto;width:min(100cqw,calc(100cqh*16/9));max-width:100%;aspect-ratio:16/9}
 }
 @media(min-width:1001px){body.landscape #workspace{grid-template-columns:300px minmax(560px,1.5fr) minmax(360px,1fr)}}
 @media(max-width:700px){.format-switch button{padding:5px 7px;font-size:11px}}
 #audioLanes{padding:4px 0}.tl-audio{height:22px;border-radius:6px;margin:3px 0;font-size:11px;font-weight:600;display:flex;align-items:center;padding:0 8px;overflow:hidden;white-space:nowrap}.tl-audio.nar{background:#e0a458;color:#2a1a05}.tl-audio.amb{background:#5aa7e5;color:#06223d}.tl-audio.off{opacity:.35;text-decoration:line-through}.amb-extra{flex-wrap:wrap;gap:10px}.amb-extra input[type=number]{width:70px}
+/* ---- Klip hızı (video sahnesi) ---- */
+.speed-presets{display:flex;flex-wrap:wrap;gap:5px;margin:2px 0 8px}
+.speed-presets button{padding:4px 8px;font-size:12px;min-width:44px}
+.speed-presets button[aria-pressed=true]{background:var(--accent);color:#102239;border-color:var(--accent);font-weight:650}
+.acc-head .acc-val{font-weight:600;color:var(--accent);margin-left:6px;font-size:12px}
