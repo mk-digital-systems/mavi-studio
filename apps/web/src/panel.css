@@ -261,3 +261,12 @@ body.live-big .side, body.live-big footer, body.live-big .skip { display: none; 
   .fx-sheet { bottom: 8px; max-height: 70%; }
   .sb-grid { grid-template-columns: repeat(auto-fill, minmax(110px, 1fr)); }
 }
+
+/* Video Stüdyosu tam ekran: editör tüm ekranı kaplar; üstte ince düğme şeridi kalır (ses/fon seçimi ve Küçült). */
+.vstudio.big { position: fixed; inset: 0; z-index: 60; display: flex; flex-direction: column; gap: 6px; padding: 6px 10px 10px; background: #0b0f14; }
+.vstudio.big .vs-bar > p { display: none; }
+.vstudio.big .vs-bar { justify-content: flex-end; }
+.vstudio.big > p[role="status"] { margin: 0; color: #e6edf5; }
+.vstudio.big .vs-frame { flex: 1; height: auto; min-height: 0; border-radius: 6px; }
+body.vs-big .side, body.vs-big footer, body.vs-big .skip { display: none; }
+body.vs-big { overflow: hidden; }

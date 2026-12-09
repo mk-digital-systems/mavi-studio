@@ -26,6 +26,8 @@ const EDITOR_URL = "/video-editor/index.html";
  */
 export function VideoStudio({ data, inbox, clearInbox }: { data: LocalData; inbox?: VideoInbox | null; clearInbox?: () => void }) {
   const frame = useRef<HTMLIFrameElement>(null);
+  const root = useRef<HTMLElement>(null);
+  const [big, setBig] = useState(false); // tam ekran: editör tüm ekranı kaplar, uygulama menüsü gizlenir
   const [ready, setReady] = useState(false);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState("");
@@ -123,16 +125,32 @@ export function VideoStudio({ data, inbox, clearInbox }: { data: LocalData; inbo
     } catch (e) { setBusy(""); setMsg(e instanceof Error ? e.message : "Video Stüdyosu’na aktarılamadı."); }
   }
 
+  // Tam ekran: tarayıcı tam ekranı varsa ona da geçilir (yoksa pencereyi kaplar). Esc ya da “Küçült” ile çıkılır.
+  useEffect(() => { const f = () => { if (!document.fullscreenElement) setBig(false); }; document.addEventListener("fullscreenchange", f); return () => document.removeEventListener("fullscreenchange", f); }, []);
+  useEffect(() => { document.body.classList.toggle("vs-big", big); return () => document.body.classList.remove("vs-big"); }, [big]);
+  useEffect(() => {
+    if (!big) return;
+    const k = (e: KeyboardEvent) => { if (e.key === "Escape" && !open && !openMusic && !offer) exitBig(); };
+    window.addEventListener("keydown", k); return () => window.removeEventListener("keydown", k);
+  }, [big, open, openMusic, offer]);
+  function exitBig() { setBig(false); if (document.fullscreenElement) void document.exitFullscreen().catch(() => {}); }
+  const toggleBig = () => {
+    if (big) exitBig();
+    else { setBig(true); void root.current?.requestFullscreen?.().catch(() => {}); }
+    frame.current?.focus();
+  };
+
   const withTakes = (data.projects ?? []).filter((p) => (data.takes[p.id] ?? []).length > 0);
 
   return (
-    <section className="vstudio" aria-label="Video atölyesi">
+    <section ref={root} className={"vstudio" + (big ? " big" : "")} aria-label="Video atölyesi" data-testid="video-studio">
       <div className="vs-bar">
         <p className="muted small">Fotoğraf ve videolarla serbestçe video yap. İstersen şiir kaydını anlatım sesi olarak ekle; eklemeden de videoyu indirebilirsin.</p>
         <div className="vs-act">
           <button className="btn" onClick={() => { setOpenMusic(false); setOpen((o) => !o); }} aria-expanded={open} disabled={!ready}><Icon name="mic" size={18} /> Şiir kaydından ses ekle</button>
           <button className="btn" onClick={() => { setOpen(false); setOpenMusic((o) => !o); }} aria-expanded={openMusic} disabled={!ready}><Icon name="music" size={18} /> Fon müziklerimden seç</button>
-          <a className="btn ghost" href={EDITOR_URL} target="_blank" rel="noopener">Ayrı sekmede aç</a>
+          {!big && <a className="btn ghost" href={EDITOR_URL} target="_blank" rel="noopener">Ayrı sekmede aç</a>}
+          <button className="btn vs-full" onClick={toggleBig} aria-pressed={big} title={big ? "Tam ekrandan çık (Esc)" : "Editörü tam ekran aç"}>{big ? "⤓ Küçült" : "⛶ Tam ekran"}</button>
         </div>
       </div>
       {(msg || busy) && <p className="small" role="status">{busy || msg}</p>}
